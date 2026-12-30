@@ -1,0 +1,46 @@
+---
+# PostfixAdmin 3.3.15 (PHP, PostgreSQL backend)
+- name: PostfixAdmin 3.3.15 (spareparts)
+  hosts: spareparts
+  gather_facts: false
+
+  vars:
+    optsd: /var/db/ports
+
+  tasks:
+    - name: Каталог опций mail_postfixadmin33
+      file:
+        path: "{{ optsd }}/mail_postfixadmin33"
+        state: directory
+        mode: "0755"
+
+    - name: Опции postfixadmin33 — PGSQL (без SQLITE, IMAP, ADDONS)
+      copy:
+        dest: "{{ optsd }}/mail_postfixadmin33/options"
+        content: |
+          OPTIONS_FILE_SET+=PGSQL
+          OPTIONS_FILE_UNSET+=SQLITE
+          OPTIONS_FILE_UNSET+=IMAP
+          OPTIONS_FILE_UNSET+=ADDONS
+
+    - name: Проверить установлен ли postfixadmin33-php85
+      command: "pkg info -e postfixadmin33-php85"
+      register: inst
+      failed_when: false
+      changed_when: false
+
+    - name: Сборка/установка postfixadmin33
+      when: inst.rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/mail/postfixadmin33
+      async: 1800
+      poll: 15
+
+    - name: Проверка — файлы панели
+      command: ls -d /usr/local/www/postfixadmin33
+      register: pfa
+      changed_when: false
+
+    - debug:
+        var: pfa.stdout

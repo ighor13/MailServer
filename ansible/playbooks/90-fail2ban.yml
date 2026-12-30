@@ -1,0 +1,106 @@
+---
+# Fail2ban: сборка из портов + конфигурация (jails для sshd, postfix, dovecot, apache, roundcube)
+- name: Fail2ban (spareparts)
+  hosts: spareparts
+  gather_facts: false
+
+  vars:
+    optsd: /var/db/ports
+    f2b_banaction: "bsd-ipfw"
+    fail2ban_confdir: /usr/local/etc/fail2ban
+    fail2ban_jaildir: /usr/local/etc/fail2ban/jail.d
+
+  tasks:
+    - name: Опции порта py-fail2ban (каталог)
+      file:
+        path: "{{ optsd }}/security_py-fail2ban"
+        state: directory
+        mode: "0755"
+      tags: [install]
+
+    - name: Проверить установлен ли py312-fail2ban
+      command: pkg info -e py312-fail2ban
+      register: f2b_inst
+      failed_when: false
+      changed_when: false
+      tags: [install]
+
+    - name: Сборка/установка py312-fail2ban
+      when: f2b_inst.rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/security/py-fail2ban
+      async: 1800
+      poll: 15
+      tags: [install]
+
+    - name: Включить логирование логинов Roundcube (userlogins.log)
+      replace:
+        path: /usr/local/www/roundcube/config/config.inc.php
+        regexp: "\\$config\\['username_domain'\\] = '';"
+        replace: "$config['username_domain'] = '';\n$config['log_logins'] = true;"
+      tags: [config]
+
+    - name: Создать userlogins.log (чтобы fail2ban мог следить за файлом)
+      copy:
+        dest: /usr/local/www/roundcube/logs/userlogins.log
+        content: ""
+        owner: www
+        group: www
+        mode: "0644"
+        force: false
+      tags: [config]
+
+    - name: Каталог jail.d
+      file:
+        path: "{{ fail2ban_jaildir }}"
+        state: directory
+        mode: "0755"
+      tags: [config]
+
+    - name: Конфиг jail.local (jails для наших сервисов)
+      template:
+        src: ../templates/fail2ban/jail.local.j2
+        dest: "{{ fail2ban_confdir }}/jail.local"
+        owner: root
+        group: wheel
+        mode: "0644"
+      tags: [config]
+
+    - name: Проверить, доступен ли ipfw в джейле
+      shell: sysctl -n net.inet.ip.fw.enable 2>&1
+      register: ipfw_chk
+      failed_when: false
+      changed_when: false
+      tags: [start]
+
+    - name: Включить fail2ban в rc.conf
+      community.general.sysrc:
+        name: fail2ban_enable
+        value: "YES"
+      tags: [start]
+
+    - name: Запустить fail2ban
+      service:
+        name: fail2ban
+        state: restarted
+      when: ipfw_chk.rc == 0
+      tags: [start]
+
+    - name: Статус fail2ban
+      shell: /usr/local/bin/fail2ban-client status 2>&1 | head -20
+      register: f2b_status
+      changed_when: false
+      when: ipfw_chk.rc == 0
+      tags: [start]
+
+    - debug:
+        var: f2b_status.stdout_lines
+      when: ipfw_chk.rc == 0
+      tags: [start]
+
+    - name: Предупреждение если ipfw недоступен
+      debug:
+        msg: "ipfw в джейле недоступен ({{ ipfw_chk.stdout }}): fail2ban не запущен. Нужно на хосте: kldload ipfw"
+      when: ipfw_chk.rc != 0
+      tags: [start]

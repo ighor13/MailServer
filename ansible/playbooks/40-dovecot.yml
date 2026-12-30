@@ -1,0 +1,44 @@
+---
+# Dovecot 2.3: сборка с PGSQL (пользователи в PostgreSQL), без LDAP
+- name: Dovecot (spareparts)
+  hosts: spareparts
+  gather_facts: false
+
+  vars:
+    optsd: /var/db/ports
+
+  tasks:
+    - name: Каталог опций mail_dovecot
+      file:
+        path: "{{ optsd }}/mail_dovecot"
+        state: directory
+        mode: "0755"
+
+    - name: Опции dovecot — PGSQL, без LDAP
+      copy:
+        dest: "{{ optsd }}/mail_dovecot/options"
+        content: |
+          OPTIONS_FILE_SET+=PGSQL
+          OPTIONS_FILE_UNSET+=LDAP
+
+    - name: Проверить, установлен ли dovecot
+      command: pkg info -e dovecot
+      register: inst
+      failed_when: false
+      changed_when: false
+
+    - name: Сборка и установка dovecot
+      when: inst.rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/mail/dovecot
+      async: 7200
+      poll: 30
+
+    - name: Проверка версии dovecot
+      command: /usr/local/sbin/dovecot --version
+      register: v
+      changed_when: false
+
+    - debug:
+        var: v.stdout

@@ -1,0 +1,18 @@
+# секреты, ключи, локальные данные — никогда не коммитить
+keys/
+*.key
+*.pem
+*.private
+*.pub
+id_*_ed25519*
+.env
+*.env
+.venv/
+venv/
+*.log
+*.bak
+*.bak-*
+*.orig
+__pycache__/
+.ansible/
+*.retry

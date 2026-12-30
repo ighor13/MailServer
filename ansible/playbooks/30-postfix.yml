@@ -1,0 +1,43 @@
+---
+# Postfix 3.11: сборка с PGSQL (карты в PostgreSQL), Dovecot SASL встроен
+- name: Postfix (spareparts)
+  hosts: spareparts
+  gather_facts: false
+
+  vars:
+    optsd: /var/db/ports
+
+  tasks:
+    - name: Каталог опций mail_postfix
+      file:
+        path: "{{ optsd }}/mail_postfix"
+        state: directory
+        mode: "0755"
+
+    - name: Опции postfix — PGSQL
+      copy:
+        dest: "{{ optsd }}/mail_postfix/options"
+        content: |
+          OPTIONS_FILE_SET+=PGSQL
+
+    - name: Проверить, установлен ли postfix
+      command: pkg info -e postfix
+      register: inst
+      failed_when: false
+      changed_when: false
+
+    - name: Сборка и установка postfix
+      when: inst.rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/mail/postfix
+      async: 7200
+      poll: 30
+
+    - name: Версия/данные порта
+      command: /usr/local/sbin/postconf -d mail_version
+      register: v
+      changed_when: false
+
+    - debug:
+        var: v.stdout

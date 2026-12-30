@@ -1,0 +1,90 @@
+---
+# Простой stateful-фаервол ipfw внутри vnet-джейла spareparts
+# pf в vnet-джейле недоступен; ipfw — vnet-aware (свой ruleset на каждый vnet).
+# Модуль ipfw.ko должен быть загружен на хосте (kldload ipfw), но в host-vnet выключен.
+- name: ipfw firewall (spareparts)
+  hosts: spareparts
+  gather_facts: false
+
+  tasks:
+    - name: Проверить, доступен ли ipfw
+      shell: sysctl -n net.inet.ip.fw.enable 2>&1
+      register: ipfw_chk
+      failed_when: false
+      changed_when: false
+
+    - name: Нет ipfw — остановиться
+      fail:
+        msg: "ipfw недоступен в джейле ({{ ipfw_chk.stdout }}). На хосте нужно: kldload ipfw"
+      when: ipfw_chk.rc != 0
+
+    - name: Правила ipfw для джейла
+      copy:
+        dest: /usr/local/etc/ipfw.rules
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # — spareparts jail firewall (ipfw), v4+v6 —
+          IPF="ipfw -q add"
+          ipfw -q -f flush
+
+          # loopback
+          $IPF 100 allow all from any to any via lo0
+          $IPF 110 deny ip from any to 127.0.0.0/8
+          $IPF 120 deny ip from 127.0.0.0/8 to any
+          $IPF 130 deny ip6 from any to ::1
+          $IPF 140 deny ip6 from ::1 to any
+
+          # fail2ban: забаненные IP (table 1) — режем ВСЕ порты (до established, чтобы рвать и текущие сессии)
+          $IPF 150 deny ip from "table(1)" to any
+
+          # established + ICMP
+          $IPF 200 allow all from any to any established
+          $IPF 300 allow icmp from any to any
+          $IPF 301 allow ipv6-icmp from any to any
+
+          # inbound: ssh, smtp, submission, smtps, http, https, imap, imaps, pop3, pop3s
+          $IPF 400 allow tcp from any to me 22,25,587,465,80,443,143,993,110,995 in setup keep-state
+
+          # outbound: DNS, NTP
+          $IPF 500 allow udp from me to any 53 keep-state
+          $IPF 501 allow tcp from me to any 53 out setup keep-state
+          $IPF 502 allow udp from me to any 123 keep-state
+
+          # outbound TCP (доставка почты, acme, обновления)
+          $IPF 600 allow tcp from me to any out setup keep-state
+
+          # deny the rest
+          $IPF 65533 deny ip6 from any to any
+          $IPF 65534 deny ip from any to any
+
+    - name: Загрузить правила (пока ipfw выключен — безопасно)
+      command: /bin/sh /usr/local/etc/ipfw.rules custom
+      register: ipfw_load
+
+    - name: Включить ipfw в этой vnet (sysctl)
+      command: sysctl net.inet.ip.fw.enable=1
+
+    - name: Отключить ipv6-ipfw в этой vnet (IPv6 не используется)
+      command: sysctl net.inet6.ip6.fw.enable=0
+      ignore_errors: true
+
+    - name: rc.conf — firewall_enable + скрипт (для загрузки джейла)
+      community.general.sysrc:
+        name: "{{ item.name }}"
+        value: "{{ item.value }}"
+      loop:
+        - { name: firewall_enable, value: "YES" }
+        - { name: firewall_script, value: "/usr/local/etc/ipfw.rules" }
+        - { name: firewall_type, value: "custom" }
+        - { name: firewall_logging, value: "NO" }
+      loop_control:
+        label: "{{ item.name }}={{ item.value }}"
+
+    - name: Показать правила
+      command: ipfw list
+      register: ipfw_list
+      changed_when: false
+
+    - debug:
+        var: ipfw_list.stdout_lines

@@ -1,0 +1,68 @@
+---
+# PostgreSQL 19: сборка из портов, initdb, включение сервиса
+- name: PostgreSQL 19 (spareparts)
+  hosts: spareparts
+  gather_facts: false
+
+  vars:
+    pg_port: /usr/ports/databases/postgresql19-server
+    pg_rc: /usr/local/etc/rc.d/postgresql
+
+  tasks:
+    - name: Проверить, установлен ли postgresql19-server
+      command: pkg info -e postgresql19-server
+      register: pg_installed
+      failed_when: false
+      changed_when: false
+
+    - name: Сборка и установка postgresql19-server из портов
+      when: pg_installed.rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: "{{ pg_port }}"
+      async: 7200
+      poll: 30
+      register: pg_build
+
+    - name: Версия postgres
+      command: /usr/local/bin/postgres --version
+      register: pg_ver
+      changed_when: false
+
+    - debug:
+        msg: "{{ pg_ver.stdout }}"
+
+    - name: Проверить, есть ли rc-скрипт postgresql
+      stat:
+        path: "{{ pg_rc }}"
+      register: pg_rc_stat
+
+    - name: Включить postgresql в rc.conf
+      community.general.sysrc:
+        name: postgresql_enable
+        value: "YES"
+      when: pg_rc_stat.stat.exists
+
+    - name: Проверить каталог данных /var/db/postgres/data19
+      stat:
+        path: /var/db/postgres/data19
+      register: pg_data
+
+    - name: initdb (первичная инициализация кластера)
+      command: "{{ pg_rc }} initdb"
+      when: pg_rc_stat.stat.exists and not pg_data.stat.exists
+      register: pg_initdb
+
+    - name: Запустить postgresql
+      service:
+        name: postgresql
+        state: started
+      when: pg_rc_stat.stat.exists
+
+    - name: Проверка — слушает ли 5432
+      command: sockstat -4 -l
+      register: sock
+      changed_when: false
+
+    - debug:
+        msg: "{{ sock.stdout_lines | select('search', ':5432') | list }}"

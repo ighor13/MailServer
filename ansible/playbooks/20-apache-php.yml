@@ -1,0 +1,116 @@
+---
+# Apache 2.4 (MPM worker) + PHP 8.5 (ZTS) + mod_php + расширения (PostgreSQL и др.)
+- name: Apache 2.4 (worker) + PHP 8.5 (ZTS) + mod_php
+  hosts: spareparts
+  gather_facts: false
+
+  vars:
+    optsd: /var/db/ports
+
+  tasks:
+    - name: Каталоги опций портов
+      file:
+        path: "{{ optsd }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - www_apache24
+        - lang_php85
+        - lang_php85-extensions
+        - www_mod_php85
+
+    - name: Опции apache24 — MPM worker
+      copy:
+        dest: "{{ optsd }}/www_apache24/options"
+        content: |
+          OPTIONS_FILE_SET+=MPM_WORKER
+          OPTIONS_FILE_UNSET+=MPM_PREFORK
+          OPTIONS_FILE_UNSET+=MPM_SHARED
+
+    - name: Опции php85 — ZTS
+      copy:
+        dest: "{{ optsd }}/lang_php85/options"
+        content: |
+          OPTIONS_FILE_SET+=ZTS
+
+    - name: Опции mod_php85 — ZTS (для threaded MPM и pthreads_working=yes)
+      copy:
+        dest: "{{ optsd }}/www_mod_php85/options"
+        content: |
+          OPTIONS_FILE_SET+=ZTS
+
+    - name: Опции php85-extensions
+      copy:
+        dest: "{{ optsd }}/lang_php85-extensions/options"
+        content: |
+          OPTIONS_FILE_SET+=MBSTRING
+          OPTIONS_FILE_SET+=INTL
+          OPTIONS_FILE_SET+=EXIF
+          OPTIONS_FILE_SET+=FILEINFO
+          OPTIONS_FILE_SET+=ZIP
+          OPTIONS_FILE_SET+=ZLIB
+          OPTIONS_FILE_SET+=PDO_PGSQL
+          OPTIONS_FILE_SET+=PGSQL
+          OPTIONS_FILE_SET+=CURL
+          OPTIONS_FILE_SET+=SOCKETS
+          OPTIONS_FILE_SET+=GD
+
+    - name: Проверить установленные порты
+      command: "pkg info -e {{ item }}"
+      loop:
+        - apache24
+        - php85
+        - php85-extensions
+        - mod_php85
+      register: inst
+      failed_when: false
+      changed_when: false
+
+    - name: Сборка apache24
+      when: inst.results[0].rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/www/apache24
+      async: 7200
+      poll: 30
+
+    - name: Сборка php85 (ZTS)
+      when: inst.results[1].rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/lang/php85
+      async: 7200
+      poll: 30
+
+    - name: Сборка php85-extensions
+      when: inst.results[2].rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/lang/php85-extensions
+      async: 7200
+      poll: 30
+
+    - name: Сборка mod_php85
+      when: inst.results[3].rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/www/mod_php85
+      async: 7200
+      poll: 30
+
+    - name: Включить apache24 в rc.conf
+      community.general.sysrc:
+        name: apache24_enable
+        value: "YES"
+
+    - name: Проверки — версии и MPM
+      shell: |
+        /usr/local/sbin/apachectl -v | head -2
+        /usr/local/bin/php -v | head -1
+        /usr/local/sbin/apachectl -M 2>/dev/null | grep -i mpm || true
+        /usr/local/bin/php -m | grep -iE 'pgsql|mbstring|intl|zip|curl|gd|exif' || true
+      register: checks
+      changed_when: false
+
+    - debug:
+        var: checks.stdout_lines

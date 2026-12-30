@@ -1,0 +1,44 @@
+---
+# SpamAssassin + spamass-milter (сборка из портов)
+- name: SpamAssassin + spamass-milter (spareparts)
+  hosts: spareparts
+  gather_facts: false
+
+  tasks:
+    - name: Проверить установлен ли spamassassin
+      command: pkg info -e spamassassin
+      register: sa_inst
+      failed_when: false
+      changed_when: false
+
+    - name: Сборка/установка spamassassin
+      when: sa_inst.rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/mail/spamassassin
+      async: 7200
+      poll: 30
+
+    - name: Проверить установлен ли spamass-milter
+      command: pkg info -e spamass-milter
+      register: sm_inst
+      failed_when: false
+      changed_when: false
+
+    - name: Сборка/установка spamass-milter
+      when: sm_inst.rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/mail/spamass-milter
+      async: 3600
+      poll: 20
+
+    - name: Версии
+      shell: |
+        /usr/local/bin/spamassassin -V | head -1
+        ls /usr/local/sbin/spamass-milter /usr/local/sbin/spamd 2>&1 | head -4
+      register: v
+      changed_when: false
+
+    - debug:
+        var: v.stdout_lines

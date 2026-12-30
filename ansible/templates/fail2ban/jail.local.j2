@@ -1,0 +1,47 @@
+# Fail2ban — spareparts.furgon-center.ru (генерируется Ansible)
+# {{ ansible_managed | default('spareparts-mail ansible') }}
+
+[DEFAULT]
+# не банить никогда: localhost + наша подсеть 83.242.170.128/27 (host .130, web .131, spareparts .132, офис .138, gashirka .156)
+# + отдельные свои IP: 31.134.165.194 (mail.ighor.ru), 31.40.98.2
+ignoreip = 127.0.0.1/8 ::1 83.242.170.128/27 31.134.165.194/32 31.40.98.2/32
+bantime  = 1h
+bantime.increment = true
+bantime.factor = 2
+bantime.maxtime = 1w
+findtime = 10m
+maxretry = 5
+backend = auto
+banaction = {{ f2b_banaction | default('bsd-ipfw') }}
+banaction_allports = {{ f2b_banaction | default('bsd-ipfw') }}
+
+[sshd]
+enabled  = true
+logpath  = /var/log/auth.log
+maxretry = 4
+
+[postfix]
+enabled  = true
+logpath  = /var/log/maillog
+maxretry = 5
+
+[dovecot]
+enabled  = true
+logpath  = /var/log/dovecot.log
+maxretry = 5
+
+[apache-auth]
+enabled  = true
+logpath  = /var/log/apache24-spareparts-error.log
+
+[apache-badbots]
+enabled  = true
+logpath  = /var/log/apache24-spareparts-access.log
+
+[apache-botsearch]
+enabled  = true
+logpath  = /var/log/apache24-spareparts-access.log
+
+[roundcube-auth]
+enabled  = true
+logpath  = /usr/local/www/roundcube/logs/userlogins.log

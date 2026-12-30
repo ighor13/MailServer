@@ -1,0 +1,30 @@
+---
+# OpenDKIM (сборка из портов)
+- name: OpenDKIM (spareparts)
+  hosts: spareparts
+  gather_facts: false
+
+  tasks:
+    - name: Проверить установлен ли opendkim
+      command: pkg info -e opendkim
+      register: inst
+      failed_when: false
+      changed_when: false
+
+    - name: Сборка/установка opendkim
+      when: inst.rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/mail/opendkim
+      async: 3600
+      poll: 20
+
+    - name: Версии/файлы
+      shell: |
+        /usr/local/sbin/opendkim -V 2>&1 | head -2
+        ls -l /usr/local/sbin/opendkim-genkey /usr/local/sbin/opendkim 2>&1 | head -4
+      register: v
+      changed_when: false
+
+    - debug:
+        var: v.stdout_lines

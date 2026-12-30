@@ -1,0 +1,44 @@
+---
+# Roundcube 1.7.7 (PHP, PostgreSQL backend)
+- name: Roundcube 1.7.7 (spareparts)
+  hosts: spareparts
+  gather_facts: false
+
+  vars:
+    optsd: /var/db/ports
+
+  tasks:
+    - name: Каталог опций mail_roundcube
+      file:
+        path: "{{ optsd }}/mail_roundcube"
+        state: directory
+        mode: "0755"
+
+    - name: Опции roundcube — PGSQL вместо MySQL
+      copy:
+        dest: "{{ optsd }}/mail_roundcube/options"
+        content: |
+          OPTIONS_FILE_SET+=PGSQL
+          OPTIONS_FILE_UNSET+=MYSQL
+
+    - name: Проверить установлен ли roundcube-php85
+      command: "pkg info -e roundcube-php85"
+      register: inst
+      failed_when: false
+      changed_when: false
+
+    - name: Сборка/установка roundcube
+      when: inst.rc != 0
+      command: make -DBATCH install clean
+      args:
+        chdir: /usr/ports/mail/roundcube
+      async: 1800
+      poll: 15
+
+    - name: Проверка — файлы roundcube
+      command: ls -d /usr/local/www/roundcube
+      register: rc
+      changed_when: false
+
+    - debug:
+        var: rc.stdout
